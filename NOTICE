@@ -1,0 +1,24 @@
+Third-Party Notices & Attributions
+
+This repository combines and modifies the following open-source projects:
+
+1. YesPlayMusic (v3.1.1 Flutter)
+   - Upstream: https://github.com/qier222/YesPlayMusic
+   - License: GNU General Public License v3.0 (see ./LICENSE and ./app/LICENSE)
+   - Location: ./app/
+
+2. YetEaseMusic (Rust NetEase Cloud Music Core)
+   - Upstream: https://github.com/Gloridust/YetEaseMusic
+   - Copyright (c) 2026 Ethan Zou
+   - License: MIT License (see ./crates/LICENSE-MIT)
+   - Location: ./crates/
+
+3. Folia Stage API Protocol Integration
+   - Reference: https://github.com/chthollyphile/folia-major (Stage API specification)
+   - Integrated solely via local HTTP Stage API client in ./app/lib/folia_window.dart;
+     no Folia source code is bundled in this repository.
+
+4. Trademarks & Assets
+   - NetEase Cloud Music logo assets replaced in ./app/assets/ and ./doc/ remain the
+     trademark/copyright of NetEase, Inc. and are used strictly for personal/non-commercial
+     demonstration. Replace them before distributing public binaries.
