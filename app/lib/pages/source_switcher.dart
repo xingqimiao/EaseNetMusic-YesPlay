@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../l10n/l10n.dart';
+import '../music/source.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../ui.dart';
@@ -122,6 +123,16 @@ class _Panel extends StatelessWidget {
                 onClose();
                 useSource(app, s.id, s.name);
               },
+              onAuthTap: () {
+                final src = app.sources[s.id];
+                if (src == null) return;
+                onClose();
+                if (app.accounts.containsKey(s.id)) {
+                  app.signOut(src);
+                } else {
+                  app.signIn(src);
+                }
+              },
             ),
           Container(
             height: 1,
@@ -148,14 +159,22 @@ class _SourceRow extends StatelessWidget {
     required this.name,
     required this.selected,
     required this.onTap,
+    required this.onAuthTap,
   });
   final String id, name;
   final bool selected;
   final VoidCallback onTap;
+  final VoidCallback onAuthTap;
 
   @override
   Widget build(BuildContext context) {
-    final line = sourceLine(context.app, id);
+    final app = context.app;
+    final l = context.l10n;
+    final line = sourceLine(app, id);
+    final src = app.sources[id];
+    final canSignIn = src != null && src.can(Op.signIn);
+    final signedIn = app.accounts.containsKey(id);
+    final signingIn = app.signingIn.contains(id);
     return Tap(
       onTap: onTap,
       builder: (_, h, _) => AnimatedContainer(
@@ -183,7 +202,19 @@ class _SourceRow extends StatelessWidget {
                 ],
               ),
             ),
-            if (selected) ...[
+            if (canSignIn) ...[
+              const SizedBox(width: 6),
+              Btn(
+                label: signingIn
+                    ? l.stateSigningIn
+                    : signedIn
+                    ? l.actionSignOut
+                    : l.actionSignIn,
+                size: BtnSize.s,
+                kind: signedIn ? BtnKind.secondary : BtnKind.primary,
+                onTap: signingIn ? null : onAuthTap,
+              ),
+            ] else if (selected) ...[
               const SizedBox(width: 8),
               Ico('check', size: 16, color: accent),
             ],

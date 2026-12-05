@@ -4,6 +4,8 @@ import '../data.dart';
 import '../l10n/l10n.dart';
 import '../menus.dart';
 import '../music/models.dart' as m;
+import '../music/netease_source.dart';
+import '../music/soda_source.dart';
 import '../music/source.dart';
 import '../state.dart';
 import '../theme.dart';
@@ -53,9 +55,26 @@ class _SearchResultsState extends State<SearchResults> {
   bool _done = false;
   int _gen = 0;
   final _follow = <String, bool>{};
+  final _itemSource = Expando<String>('searchItemSource');
   late m.SearchKind? _tab;
 
   Source? get _src => context.appRead.sources[widget.source];
+  String _sourceOf(Object item) => _itemSource[item] ?? widget.source;
+
+  List<Source> _searchSources() {
+    final app = context.appRead;
+    if (widget.source == NetEaseSource.sourceId ||
+        widget.source == SodaSource.sourceId) {
+      final other = widget.source == NetEaseSource.sourceId
+          ? SodaSource.sourceId
+          : NetEaseSource.sourceId;
+      return [
+        ?app.sources[widget.source],
+        ?app.sources[other],
+      ];
+    }
+    return [?_src];
+  }
 
   String get _tabMemoryKey =>
       scrollRestoreKey(['state', 'search', widget.source, widget.query, 'tab']);
@@ -128,28 +147,40 @@ class _SearchResultsState extends State<SearchResults> {
     _done = false;
     final s = _src;
     if (s == null) return;
+    final srcs = _searchSources();
     final kinds = _supportedKinds(s);
     if (kinds.isEmpty) {
       if (mounted && gen == _gen) setState(() => _done = true);
       return;
     }
-    final rs = await Future.wait([
+    final futures = <Future<(m.SearchKind, Source, Object)>>[
       for (final k in kinds)
-        s.search(widget.query, k).then<Object>((r) => r, onError: (e) => e),
-    ]);
+        for (final src in srcs)
+          if (src.searchKinds.contains(k))
+            src
+                .search(widget.query, k)
+                .then<(m.SearchKind, Source, Object)>(
+                  (r) => (k, src, r),
+                  onError: (Object e) => (k, src, e),
+                ),
+    ];
+    final rs = await Future.wait(futures);
     if (!mounted || gen != _gen) return;
     setState(() {
       _done = true;
-      for (final (i, r) in rs.indexed) {
-        final k = kinds[i];
+      final byKind = <m.SearchKind, List<(Source, m.SearchResult)>>{};
+      for (final (k, src, r) in rs) {
         if (r is m.SearchResult) {
-          _res[k] = r;
-        } else if (r is SourceError && r.kind == SourceErrorKind.unsupported) {
-          _unsupported.add(k);
-          _error ??= r;
-        } else {
+          (byKind[k] ??= []).add((src, r));
+        } else if (src.id == s.id) {
+          if (r is SourceError && r.kind == SourceErrorKind.unsupported) {
+            _unsupported.add(k);
+          }
           _error ??= r;
         }
+      }
+      for (final entry in byKind.entries) {
+        _res[entry.key] = _mergeResults(entry.key, entry.value);
       }
       // Only an error when all supported kinds fail
       if (_res.isNotEmpty) _error = null;
@@ -157,6 +188,69 @@ class _SearchResultsState extends State<SearchResults> {
     });
     final ts = _res[m.SearchKind.tracks]?.tracks ?? const [];
     if (ts.isNotEmpty) context.appRead.checkLiked(_tracks(ts));
+  }
+
+  m.SearchResult _mergeResults(
+    m.SearchKind k,
+    List<(Source, m.SearchResult)> list,
+  ) {
+    if (list.length == 1) {
+      final (src, r) = list.first;
+      for (final a in r.albums) {
+        _itemSource[a] = src.id;
+      }
+      for (final a in r.artists) {
+        _itemSource[a] = src.id;
+      }
+      for (final p in r.playlists) {
+        _itemSource[p] = src.id;
+      }
+      return r;
+    }
+    List<T> interleave<T>(List<List<T>> groups) {
+      final out = <T>[];
+      var i = 0;
+      while (true) {
+        var added = false;
+        for (final g in groups) {
+          if (i < g.length) {
+            out.add(g[i]);
+            added = true;
+          }
+        }
+        if (!added) break;
+        i++;
+      }
+      return out;
+    }
+
+    for (final (src, r) in list) {
+      for (final a in r.albums) {
+        _itemSource[a] = src.id;
+      }
+      for (final a in r.artists) {
+        _itemSource[a] = src.id;
+      }
+      for (final p in r.playlists) {
+        _itemSource[p] = src.id;
+      }
+    }
+    final tracks = interleave([
+      for (final (src, r) in list)
+        [for (final t in r.tracks) t.source.isEmpty ? t.withSource(src.id) : t],
+    ]);
+    final albums = interleave([for (final (_, r) in list) r.albums]);
+    final artists = interleave([for (final (_, r) in list) r.artists]);
+    final playlists = interleave([for (final (_, r) in list) r.playlists]);
+    final primary = list.first.$2;
+    return m.SearchResult(
+      tracks: tracks,
+      albums: albums,
+      artists: artists,
+      playlists: playlists,
+      more: primary.more,
+      total: list.fold<int>(0, (sum, e) => sum + (e.$2.total > 0 ? e.$2.total : _len(e.$2, k))),
+    );
   }
 
   Future<void> _more(m.SearchKind k) async {
@@ -613,6 +707,7 @@ class _SearchResultsState extends State<SearchResults> {
 
   Widget _albumCard(m.Album a, int i) {
     final app = context.appRead;
+    final srcId = _sourceOf(a);
     return FadeIn(
       delay: i * 30,
       child: Tap(
@@ -620,17 +715,17 @@ class _SearchResultsState extends State<SearchResults> {
           widget.onHit(
             SearchHit(
               kind: 'album',
-              source: widget.source,
+              source: srcId,
               id: a.id,
               title: a.name,
               sub: a.artists.map((x) => x.name).join(', '),
               cover: a.imageUrl,
             ),
           );
-          app.go(AppState.remoteRoute('album', widget.source, a.id));
+          app.go(AppState.remoteRoute('album', srcId, a.id));
         },
         onMenu: (pos) =>
-            showMenu(context, pos, remoteAlbumMenu(context, widget.source, a)),
+            showMenu(context, pos, remoteAlbumMenu(context, srcId, a)),
         builder: (_, h, _) => SizedBox(
           width: 124,
           child: Column(
@@ -676,7 +771,8 @@ class _SearchResultsState extends State<SearchResults> {
 
   Widget _artistRow(m.Artist a) {
     final app = context.app;
-    final s = _src;
+    final srcId = _sourceOf(a);
+    final s = app.sources[srcId] ?? _src;
     final canFollow = s != null && s.can(Op.followArtist);
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
@@ -685,20 +781,20 @@ class _SearchResultsState extends State<SearchResults> {
           widget.onHit(
             SearchHit(
               kind: 'artist',
-              source: widget.source,
+              source: srcId,
               id: a.id,
               title: a.name,
               cover: a.imageUrl,
             ),
           );
-          app.go(AppState.remoteRoute('artist', widget.source, a.id));
+          app.go(AppState.remoteRoute('artist', srcId, a.id));
         },
         onMenu: (pos) => showMenu(
           context,
           pos,
           remoteArtistMenu(
             context,
-            widget.source,
+            srcId,
             id: a.id,
             name: a.name,
             cover: a.imageUrl,
@@ -746,6 +842,7 @@ class _SearchResultsState extends State<SearchResults> {
 
   Widget _playlistRow(m.Playlist p) {
     final app = context.appRead;
+    final srcId = _sourceOf(p);
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: Tap(
@@ -753,19 +850,19 @@ class _SearchResultsState extends State<SearchResults> {
           widget.onHit(
             SearchHit(
               kind: 'playlist',
-              source: widget.source,
+              source: srcId,
               id: p.id,
               title: p.name,
               sub: p.owner,
               cover: p.imageUrl,
             ),
           );
-          app.go(AppState.remoteRoute('playlist', widget.source, p.id));
+          app.go(AppState.remoteRoute('playlist', srcId, p.id));
         },
         onMenu: (pos) => showMenu(
           context,
           pos,
-          remotePlaylistMenu(context, widget.source, p, meta: _meta(p)),
+          remotePlaylistMenu(context, srcId, p, meta: _meta(p)),
         ),
         builder: (_, h, _) => AnimatedContainer(
           duration: const Duration(milliseconds: 100),
@@ -933,12 +1030,23 @@ class _SongRow extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    tx(
-                      t.title,
-                      15,
-                      w: w700,
-                      f: F.semi,
-                      c: current ? accent : P.ink,
+                    Row(
+                      children: [
+                        Flexible(
+                          child: tx(
+                            t.title,
+                            15,
+                            w: w700,
+                            f: F.semi,
+                            c: current ? accent : P.ink,
+                          ),
+                        ),
+                        if (t.ref?.source == NetEaseSource.sourceId ||
+                            t.ref?.source == SodaSource.sourceId) ...[
+                          const SizedBox(width: 6),
+                          _SourceTag(t.ref!.source),
+                        ],
+                      ],
                     ),
                     const SizedBox(height: 3),
                     LinkText(
@@ -986,6 +1094,22 @@ class _SongRow extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _SourceTag extends StatelessWidget {
+  const _SourceTag(this.sourceId);
+  final String sourceId;
+
+  @override
+  Widget build(BuildContext context) {
+    final isSoda = sourceId == SodaSource.sourceId;
+    final color = isSoda ? const Color(0xFF00C896) : const Color(0xFFEC4141);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+      decoration: squircle(5, color: color.withValues(alpha: 0.14)),
+      child: tx(isSoda ? '汽水' : '网易', 10, w: w700, c: color),
     );
   }
 }

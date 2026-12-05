@@ -33,6 +33,7 @@ import 'music/netease_source.dart';
 import 'music/player.dart';
 import 'music/replay_gain.dart';
 import 'music/scrobble.dart';
+import 'music/soda_source.dart';
 import 'music/source.dart';
 import 'player_state_store.dart';
 import 'plugin/cache_invalidation.dart';
@@ -144,6 +145,21 @@ class AppState extends ChangeNotifier {
               signInPrompt = SignInPrompt(
                 source: NetEaseSource.sourceId,
                 name: NetEaseSource.sourceName,
+                qr: qr,
+                text: text,
+              );
+              notifyListeners();
+            },
+          ),
+        );
+      }
+      if (sources[SodaSource.sourceId] == null) {
+        sources.add(
+          SodaSource(
+            onSignInPrompt: (qr, text) {
+              signInPrompt = SignInPrompt(
+                source: SodaSource.sourceId,
+                name: SodaSource.sourceName,
                 qr: qr,
                 text: text,
               );
@@ -1025,6 +1041,9 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     if (sources[NetEaseSource.sourceId] case final ncm?) {
       if (ncm.can(Op.account)) _refreshAccount(ncm);
+    }
+    if (sources[SodaSource.sourceId] case final soda?) {
+      if (soda.can(Op.account)) _refreshAccount(soda);
     }
     for (final s in list) {
       if (s.can(Op.account)) _refreshAccount(s);

@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 import '../l10n/l10n.dart';
 import '../music/models.dart' as m;
 import '../music/netease_source.dart';
+import '../music/soda_source.dart';
 import '../music/source.dart';
 import '../plugin/locale.dart';
 import '../plugin/manifest.dart';
@@ -570,6 +571,7 @@ bool isMusicSource(PluginSource s) => s.can(Op.library) || s.can(Op.search);
 /// Selectable music sources: NetEase built-in, local music, then running plugins.
 List<({String id, String name})> musicSources(AppState app) => [
   (id: NetEaseSource.sourceId, name: NetEaseSource.sourceName),
+  (id: SodaSource.sourceId, name: SodaSource.sourceName),
   (id: 'local', name: L.sourceLocal),
   for (final s in app.plugins)
     if (isMusicSource(s) || app.sourceId == s.id)
@@ -583,7 +585,7 @@ String scanningLabel(AppState app) => app.scanProgress > 0
 
 /// The small line under the source name.
 ({String text, Color? color}) sourceLine(AppState app, String id) {
-  if (id == NetEaseSource.sourceId) {
+  if (id == NetEaseSource.sourceId || id == SodaSource.sourceId) {
     final account = app.accounts[id];
     if (account != null) {
       return (text: L.pluginSignedInAs(account.name), color: null);
@@ -653,6 +655,18 @@ class SourceIcon extends StatelessWidget {
           filterQuality: FilterQuality.medium,
           gaplessPlayback: true,
         ),
+      );
+    }
+    if (id == SodaSource.sourceId) {
+      return Container(
+        width: size,
+        height: size,
+        alignment: Alignment.center,
+        decoration: squircle(
+          round ? size / 2 : size * 0.28,
+          color: const Color(0xFF00C896),
+        ),
+        child: Ico('music', size: size >= 36 ? 20 : 16, color: white),
       );
     }
     if (id == 'local') {

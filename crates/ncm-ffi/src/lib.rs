@@ -16,9 +16,12 @@ use serde_json::{Value, json};
 use tokio::runtime::Runtime;
 use tokio::task::JoinHandle;
 
+pub mod soda;
+
 struct Bridge {
     rt: Runtime,
     api: Client,
+    soda: Arc<soda::SodaBridge>,
     session_path: PathBuf,
     events: Mutex<VecDeque<String>>,
     lt_state: Mutex<Option<ListenRoomState>>,
@@ -236,9 +239,11 @@ pub extern "C" fn ncm_init(support_dir: *const c_char) -> i32 {
         return -3;
     };
     api.set_real_ip(Some(ncm_core::random_cn_ip()));
+    let soda = Arc::new(soda::SodaBridge::new(std::path::Path::new(dir)));
     let bridge = Arc::new(Bridge {
         rt,
         api,
+        soda,
         session_path,
         events: Mutex::new(VecDeque::new()),
         lt_state: Mutex::new(None),
@@ -321,6 +326,13 @@ fn parse_quality(s: &str) -> Quality {
 }
 
 async fn dispatch(b: Arc<Bridge>, op: &str, args: Value) -> CallResult {
+    if let Some(soda_op) = op.strip_prefix("soda_") {
+        let soda_bridge = b.soda.clone();
+        let owned_op = soda_op.to_string();
+        return tokio::task::spawn_blocking(move || soda::dispatch(&soda_bridge, &owned_op, args))
+            .await
+            .map_err(|e| ("failed", format!("soda task failed: {e}")))?;
+    }
     let api = &b.api;
     match op {
         "qr_create" => {

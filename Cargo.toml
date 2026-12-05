@@ -6,6 +6,7 @@ members = [
     "crates/ncm-player",
     "crates/ncm-cli",
     "crates/ncm-ffi",
+    "crates/libresoda",
 ]
 
 [workspace.package]

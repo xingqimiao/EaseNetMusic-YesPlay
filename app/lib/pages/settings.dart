@@ -1965,6 +1965,24 @@ class _SourcePicker extends StatelessWidget {
                   selected: app.sourceId == s.id,
                   onTap: () => useSource(app, s.id, s.name),
                 ),
+              if (app.sources[app.sourceId] case final activeSrc?)
+                Btn(
+                  label: app.signingIn.contains(activeSrc.id)
+                      ? context.l10n.stateSigningIn
+                      : app.accounts.containsKey(activeSrc.id)
+                      ? '${activeSrc.info.name} · ${context.l10n.actionSignOut}'
+                      : '${activeSrc.info.name} · ${context.l10n.actionSignIn}',
+                  size: BtnSize.s,
+                  kind: app.accounts.containsKey(activeSrc.id)
+                      ? BtnKind.secondary
+                      : BtnKind.primary,
+                  onTap: !activeSrc.can(Op.signIn) ||
+                          app.signingIn.contains(activeSrc.id)
+                      ? null
+                      : () => app.accounts.containsKey(activeSrc.id)
+                          ? app.signOut(activeSrc)
+                          : app.signIn(activeSrc),
+                ),
             ],
           ),
         ),
